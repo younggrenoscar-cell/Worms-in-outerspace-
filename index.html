@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Space Worms: Starry Night</title>
+    <style>
+        body { background: #050510; color: #fff; font-family: 'Arial Rounded MT Bold', sans-serif; display: flex; flex-direction: column; align-items: center; margin: 0; overflow: hidden; }
+        .ui-layer { position: absolute; inset: 0; display: flex; justify-content: center; align-items: center; z-index: 100; background: radial-gradient(circle, #1a1a2e 0%, #050510 100%); }
+        .menu-box { background: #16213e; border: 4px solid #0f3460; padding: 30px; border-radius: 30px; text-align: center; width: 420px; box-shadow: 0 0 50px rgba(0,0,0,0.5); }
+        canvas { background: #000; border: 5px solid #16213e; margin-top: 60px; border-radius: 20px; cursor: crosshair; }
+        .hidden { display: none !important; }
+        button { background: #e94560; color: white; border: none; padding: 12px; cursor: pointer; margin: 8px 0; width: 100%; font-weight: bold; border-radius: 12px; font-size: 1rem; transition: 0.2s; }
+        button:hover { transform: scale(1.02); background: #ff4d6d; }
+        .cust-row { display: flex; justify-content: space-between; align-items: center; margin: 10px 0; background: #0f3460; padding: 8px 15px; border-radius: 10px; }
+        input[type="color"] { border: none; width: 35px; height: 35px; cursor: pointer; background: none; }
+        .hud { position: absolute; top: 15px; display: flex; justify-content: space-around; width: 100%; font-size: 1.5rem; z-index: 10; pointer-events: none; }
+        .editor-controls { position: absolute; bottom: 20px; background: rgba(0,0,0,0.8); padding: 15px; border-radius: 15px; border: 1px solid #e94560; z-index: 101; }
+    </style>
+</head>
+<body>
+
+<div class="hud" id="hud">
+    <div style="color: #4a90e2;">P1: <span id="p1-score">0</span>/29</div>
+    <div style="color: #e94560;">P2: <span id="p2-score">0</span>/29</div>
+</div>
+
+<div id="main-menu" class="ui-layer">
+    <div class="menu-box">
+        <h1 style="font-size: 2.2rem; margin-bottom: 10px;">SPACE WORMS</h1>
+        <div class="cust-row"><span>P1 Color</span><input type="color" id="p1-color" value="#4a90e2"></div>
+        <div class="cust-row"><span>P2 Color</span><input type="color" id="p2-color" value="#e94560"></div>
+        <button onclick="enterEditor()">🛠 LEVEL EDITOR</button>
+        <button onclick="startGame()">START GAME</button>
+        <button onclick="showLobby()">ONLINE LOBBY</button>
+    </div>
+</div>
+
+<div id="lobby-menu" class="ui-layer hidden">
+    <div class="menu-box">
+        <h2>ONLINE LOBBY</h2>
+        <p>Code: <span id="room-code" style="color:#f1c40f">----</span></p>
+        <input type="text" placeholder="ENTER CODE" style="width:80%; padding:10px; border-radius:10px; border:none; text-align:center">
+        <button onclick="startGame()">JOIN & PLAY</button>
+        <button onclick="hideLobby()" style="background:#555">BACK</button>
+    </div>
+</div>
+
+<div id="editor-hud" class="editor-controls hidden">
+    <span style="color:#f1c40f">EDITOR:</span> Click to place walls. 
+    <button onclick="exitEditor()" style="width:auto; padding:5px 20px; margin-left:20px">SAVE</button>
+</div>
+
+<canvas id="gameCanvas"></canvas>
+
+<script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const grid = 20;
+    
+    let p1, p2, activeStars = [], gameRunning = false, isEditing = false;
+    let walls = []; 
+
+    function init() {
+        canvas.width = 800;
+        canvas.height = 460;
+    }
+
+    // EDITOR
+    function enterEditor() {
+        isEditing = true;
+        document.getElementById('main-menu').classList.add('hidden');
+        document.getElementById('editor-hud').classList.remove('hidden');
+        drawEditor();
+    }
+    function exitEditor() {
+        isEditing = false;
+        document.getElementById('editor-hud').classList.add('hidden');
+        document.getElementById('main-menu').classList.remove('hidden');
+    }
+    canvas.addEventListener('mousedown', (e) => {
+        if (!isEditing) return;
+        const rect = canvas.getBoundingClientRect();
+        const x = Math.floor((e.clientX - rect.left) / grid);
+        const y = Math.floor((e.clientY - rect.top) / grid);
+        const existing = walls.findIndex(w => w.x === x && w.y === y);
+        if (existing > -1) walls.splice(existing, 1);
+        else walls.push({x, y});
+        drawEditor();
+    });
+
+    function drawEditor() {
+        ctx.fillStyle = '#050510'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.strokeStyle = '#111';
+        for(let i=0; i<canvas.width; i+=grid) { ctx.beginPath(); ctx.moveTo(i,0); ctx.lineTo(i,canvas.height); ctx.stroke(); }
+        for(let i=0; i<canvas.height; i+=grid) { ctx.beginPath(); ctx.moveTo(0,i); ctx.lineTo(canvas.width,i); ctx.stroke(); }
+        ctx.fillStyle = '#3a3a5a';
+        walls.forEach(w => ctx.fillRect(w.x * grid, w.y * grid, grid-1, grid-1));
+    }
+
+    // STAR DRAWING (The 5-Point Star)
+    function drawStarShape(cx, cy, spikes, outerRadius, innerRadius) {
+        let rot = Math.PI / 2 * 3;
+        let x = cx;
+        let y = cy;
+        let step = Math.PI / spikes;
+
+        ctx.beginPath();
+        ctx.moveTo(cx, cy - outerRadius);
+        for (let i = 0; i < spikes; i++) {
+            x = cx + Math.cos(rot) * outerRadius;
+            y = cy + Math.sin(rot) * outerRadius;
+            ctx.lineTo(x, y);
+            rot += step;
+
+            x = cx + Math.cos(rot) * innerRadius;
+            y = cy + Math.sin(rot) * innerRadius;
+            ctx.lineTo(x, y);
+            rot += step;
+        }
+        ctx.lineTo(cx, cy - outerRadius);
+        ctx.closePath();
+        ctx.fill();
+    }
+
+    function spawnStar() {
+        if (activeStars.length >= 5) return; // Keep 5 stars on screen at once
+        let newX, newY;
+        do {
+            newX = Math.floor(Math.random() * (canvas.width/grid));
+            newY = Math.floor(Math.random() * (canvas.height/grid));
+        } while (walls.some(w => w.x === newX && w.y === newY));
+        activeStars.push({x: newX, y: newY});
+    }
+
+    function startGame() {
+        document.querySelectorAll('.ui-layer').forEach(l => l.classList.add('hidden'));
+        p1 = { body: [{x: 5, y: 5}], dir: {x: 1, y: 0}, nextDir: {x: 1, y: 0}, color: document.getElementById('p1-color').value, score: 0 };
+        p2 = { body: [{x: 35, y: 20}], dir: {x: -1, y: 0}, nextDir: {x: -1, y: 0}, color: document.getElementById('p2-color').value, score: 0 };
+        activeStars = [];
+        for(let i=0; i<5; i++) spawnStar();
+        gameRunning = true;
+        updateLoop();
+    }
+
+    window.onkeydown = e => {
+        if (e.key === 'ArrowUp' && p1.dir.y === 0) p1.nextDir = {x: 0, y: -1};
+        if (e.key === 'ArrowDown' && p1.dir.y === 0) p1.nextDir = {x: 0, y: 1};
+        if (e.key === 'ArrowLeft' && p1.dir.x === 0) p1.nextDir = {x: -1, y: 0};
+        if (e.key === 'ArrowRight' && p1.dir.x === 0) p1.nextDir = {x: 1, y: 0};
+        const k = e.key.toLowerCase();
+        if (k === 'w' && p2.dir.y === 0) p2.nextDir = {x: 0, y: -1};
+        if (k === 's' && p2.dir.y === 0) p2.nextDir = {x: 0, y: 1};
+        if (k === 'a' && p2.dir.x === 0) p2.nextDir = {x: -1, y: 0};
+        if (k === 'd' && p2.dir.x === 0) p2.nextDir = {x: 1, y: 0};
+    };
+
+    function drawWorm(w) {
+        w.body.forEach((seg, i) => {
+            const cx = seg.x * grid + grid/2;
+            const cy = seg.y * grid + grid/2;
+            const size = (grid/2) * (1 - (i / (w.body.length * 1.5))); 
+            ctx.shadowBlur = i === 0 ? 15 : 0;
+            ctx.shadowColor = w.color;
+            ctx.fillStyle = w.color;
+            ctx.beginPath(); ctx.arc(cx, cy, size + 2, 0, Math.PI*2); ctx.fill();
+            if (i === 0) {
+                ctx.shadowBlur = 0; ctx.fillStyle = "white";
+                ctx.beginPath(); ctx.arc(cx-4, cy-4, 4, 0, Math.PI*2); ctx.arc(cx+4, cy-4, 4, 0, Math.PI*2); ctx.fill();
+                ctx.fillStyle = "black";
+                ctx.beginPath(); ctx.arc(cx-4, cy-4, 2, 0, Math.PI*2); ctx.arc(cx+4, cy-4, 2, 0, Math.PI*2); ctx.fill();
+            }
+        });
+    }
+
+    function updateLoop() {
+        if (!gameRunning) return;
+        [p1, p2].forEach(w => {
+            w.dir = w.nextDir;
+            const head = { x: w.body[0].x + w.dir.x, y: w.body[0].y + w.dir.y };
+            if (head.x < 0 || head.x >= canvas.width/grid || head.y < 0 || head.y >= canvas.height/grid ||
+                walls.some(wl => wl.x === head.x && wl.y === head.y) ||
+                p1.body.some(s => s.x === head.x && s.y === head.y) ||
+                p2.body.some(s => s.x === head.x && s.y === head.y)) {
+                gameRunning = false; alert("CRASH! Someone hit an obstacle."); location.reload();
+            }
+            w.body.unshift(head);
+            const starIdx = activeStars.findIndex(s => s.x === head.x && s.y === head.y);
+            if (starIdx > -1) {
+                w.score++;
+                document.getElementById(w === p1 ? 'p1-score' : 'p2-score').innerText = w.score;
+                activeStars.splice(starIdx, 1);
+                spawnStar();
+                if (w.score >= 29) { alert("WINNER! 29 Stars Collected!"); location.reload(); }
+            } else { w.body.pop(); }
+        });
+
+        ctx.fillStyle = '#050510'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+        walls.forEach(w => { ctx.fillStyle = '#16213e'; ctx.fillRect(w.x * grid, w.y * grid, grid-1, grid-1); });
+        
+        // DRAW MULTIPLE STARS
+        activeStars.forEach(s => {
+            ctx.shadowBlur = 10; ctx.shadowColor = '#f1c40f'; ctx.fillStyle = '#f1c40f';
+            drawStarShape(s.x * grid + grid/2, s.y * grid + grid/2, 5, 8, 4);
+        });
+        ctx.shadowBlur = 0;
+
+        drawWorm(p1); drawWorm(p2);
+        setTimeout(updateLoop, 90);
+    }
+    init();
+</script>
+</body>
+</html>
